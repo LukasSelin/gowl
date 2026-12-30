@@ -1,6 +1,8 @@
 package lint_test
 
 import (
+	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -209,6 +211,32 @@ func TestRunOrdersBySeverity(t *testing.T) {
 	}
 }
 
+func TestSeverityJSON(t *testing.T) {
+	type config struct {
+		Severity lint.Severity `json:"severity"`
+	}
+	for _, level := range []lint.Severity{lint.Info, lint.Warning, lint.Error} {
+		b, err := json.Marshal(config{level})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := `{"severity":"` + level.String() + `"}`; string(b) != want {
+			t.Errorf("got %s, want %s", b, want)
+		}
+		var got config
+		if err := json.Unmarshal(b, &got); err != nil || got.Severity != level {
+			t.Errorf("decoding %s: got %v, %v", b, got, err)
+		}
+	}
+	var s lint.Severity
+	if err := json.Unmarshal([]byte(`" WARN "`), &s); err != nil || s != lint.Warning {
+		t.Fatalf("warn alias: got %v, %v", s, err)
+	}
+	if err := json.Unmarshal([]byte(`"typo"`), &s); err == nil || s != lint.Warning {
+		t.Errorf("unknown severity should fail and leave the value unchanged, got %v, %v", s, err)
+	}
+}
+
 func TestSelectReportsUnknownRules(t *testing.T) {
 	kept, unknown := lint.Select(lint.Default(), []string{"missing-label", "nope"})
 	if len(unknown) != 1 || unknown[0] != "nope" {
@@ -232,6 +260,30 @@ func TestSelectWithEmptyDisableKeepsEverything(t *testing.T) {
 	}
 	if len(kept) != len(lint.Default()) {
 		t.Errorf("kept %d rules, want all %d", len(kept), len(lint.Default()))
+	}
+}
+
+func TestSelectBy(t *testing.T) {
+	type rule struct{ id string }
+	rules := []rule{{"c"}, {"b"}, {"a"}}
+	kept, unknown := lint.SelectBy(rules, func(r rule) string { return r.id }, []string{" b ", "x", "", "d", "x"})
+	if !slices.Equal(kept, []rule{{"c"}, {"a"}}) || !slices.Equal(unknown, []string{"d", "x"}) {
+		t.Errorf("kept %v, unknown %v", kept, unknown)
+	}
+}
+
+func TestMaxSeverityBy(t *testing.T) {
+	type finding struct {
+		line  int
+		level lint.Severity
+	}
+	level := func(f finding) lint.Severity { return f.level }
+	if got, ok := lint.MaxSeverityBy(nil, level); ok || got != lint.Info {
+		t.Errorf("no findings: got %v (%v)", got, ok)
+	}
+	findings := []finding{{1, lint.Info}, {4, lint.Error}, {7, lint.Warning}}
+	if got, ok := lint.MaxSeverityBy(findings, level); !ok || got != lint.Error {
+		t.Errorf("got %v (%v), want error", got, ok)
 	}
 }
 

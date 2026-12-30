@@ -38,6 +38,21 @@ func (s Severity) String() string {
 	return "unknown"
 }
 
+// MarshalText encodes the severity by name, as in "warning".
+func (s Severity) MarshalText() ([]byte, error) {
+	return []byte(s.String()), nil
+}
+
+// UnmarshalText accepts the names and aliases understood by [ParseSeverity].
+func (s *Severity) UnmarshalText(text []byte) error {
+	level, err := ParseSeverity(string(text))
+	if err != nil {
+		return err
+	}
+	*s = level
+	return nil
+}
+
 // ParseSeverity converts a name such as "warning" to a [Severity].
 func ParseSeverity(s string) (Severity, error) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
@@ -107,6 +122,12 @@ func Run(o *owl.Ontology, rules []Rule) []Finding {
 // Select returns the rules whose names are not in disabled. Unknown names are
 // returned so callers can report a typo instead of silently disabling nothing.
 func Select(rules []Rule, disabled []string) (kept []Rule, unknown []string) {
+	return SelectBy(rules, func(r Rule) string { return r.Name }, disabled)
+}
+
+// SelectBy is [Select] for any rule type. It keeps the input order and
+// returns each unknown disabled name once, in sorted order.
+func SelectBy[R any](rules []R, nameOf func(R) string, disabled []string) (kept []R, unknown []string) {
 	drop := make(map[string]bool, len(disabled))
 	for _, name := range disabled {
 		if name = strings.TrimSpace(name); name != "" {
@@ -115,8 +136,9 @@ func Select(rules []Rule, disabled []string) (kept []Rule, unknown []string) {
 	}
 	known := make(map[string]bool, len(rules))
 	for _, r := range rules {
-		known[r.Name] = true
-		if !drop[r.Name] {
+		name := nameOf(r)
+		known[name] = true
+		if !drop[name] {
 			kept = append(kept, r)
 		}
 	}
@@ -132,13 +154,19 @@ func Select(rules []Rule, disabled []string) (kept []Rule, unknown []string) {
 // MaxSeverity returns the highest severity among findings, and whether there
 // were any.
 func MaxSeverity(findings []Finding) (Severity, bool) {
+	return MaxSeverityBy(findings, func(f Finding) Severity { return f.Severity })
+}
+
+// MaxSeverityBy is [MaxSeverity] for any finding type. It returns [Info]
+// and false if there are no findings.
+func MaxSeverityBy[F any](findings []F, severityOf func(F) Severity) (Severity, bool) {
 	if len(findings) == 0 {
 		return Info, false
 	}
-	max := findings[0].Severity
+	max := severityOf(findings[0])
 	for _, f := range findings[1:] {
-		if f.Severity > max {
-			max = f.Severity
+		if level := severityOf(f); level > max {
+			max = level
 		}
 	}
 	return max, true
