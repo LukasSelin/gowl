@@ -237,6 +237,14 @@ func TestSeverityJSON(t *testing.T) {
 	}
 }
 
+func TestSeverityMarshalRejectsUnknown(t *testing.T) {
+	for _, level := range []lint.Severity{lint.Info - 1, lint.Error + 1} {
+		if b, err := json.Marshal(level); err == nil {
+			t.Errorf("severity %d marshalled as %s, want an error", int(level), b)
+		}
+	}
+}
+
 func TestSelectReportsUnknownRules(t *testing.T) {
 	kept, unknown := lint.Select(lint.Default(), []string{"missing-label", "nope"})
 	if len(unknown) != 1 || unknown[0] != "nope" {
