@@ -38,9 +38,15 @@ func (s Severity) String() string {
 	return "unknown"
 }
 
-// MarshalText encodes the severity by name, as in "warning".
+// MarshalText encodes the severity by name, as in "warning". It fails for
+// anything but [Info], [Warning] and [Error], since [Severity.UnmarshalText]
+// could not read the result back.
 func (s Severity) MarshalText() ([]byte, error) {
-	return []byte(s.String()), nil
+	switch s {
+	case Info, Warning, Error:
+		return []byte(s.String()), nil
+	}
+	return nil, fmt.Errorf("lint: cannot marshal unknown severity %d", int(s))
 }
 
 // UnmarshalText accepts the names and aliases understood by [ParseSeverity].
